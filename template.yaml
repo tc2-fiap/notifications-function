@@ -1,0 +1,175 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  FIAP Games notifications as a serverless function. The cluster's sqs-bridge puts
+  UserCreatedEvent / PaymentProcessedEvent on an SQS queue; this Lambda is triggered
+  by those messages (no container running between them), sends the email and records
+  the outcome in DynamoDB.
+
+Parameters:
+  EmailProvider:
+    Type: String
+    Default: console
+    AllowedValues: [console, resend]
+    Description: console only logs the email (CloudWatch). resend sends it for real.
+  ResendApiKey:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Only used when EmailProvider is resend. Visible to anyone who can read the function's configuration.
+  ResendFromAddress:
+    Type: String
+    Default: onboarding@resend.dev
+
+Globals:
+  Function:
+    Runtime: dotnet10
+    Architectures: [arm64]
+    MemorySize: 256
+    Timeout: 15
+
+Resources:
+  # --- Messaging -----------------------------------------------------------
+  # Messages that fail MaxReceiveCount times land here instead of being lost or
+  # retried forever (a payment event whose user projection never arrived, a
+  # bridge/function version skew, ...). Inspect it; redrive from the console.
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      MessageRetentionPeriod: 1209600 # 14 days, the maximum
+
+  NotificationsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      # Must be >= the function timeout; AWS recommends 6x. It is also the retry
+      # delay for a failed record (a payment racing its UserCreatedEvent).
+      VisibilityTimeout: 90
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
+        maxReceiveCount: 5
+
+  # --- Storage -------------------------------------------------------------
+  # On-demand billing: no capacity to provision, nothing billed while idle.
+  NotificationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: DedupeKey, AttributeType: S }
+        - { AttributeName: ListKey, AttributeType: S }
+        - { AttributeName: CreatedAtUtc, AttributeType: S }
+        - { AttributeName: OrderId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: DedupeKey, KeyType: HASH }
+      GlobalSecondaryIndexes:
+        # "All notifications, newest first" without a Scan: one constant partition.
+        - IndexName: by-created
+          KeySchema:
+            - { AttributeName: ListKey, KeyType: HASH }
+            - { AttributeName: CreatedAtUtc, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+        # One order's notifications. Welcome rows carry no OrderId, so they never enter it.
+        - IndexName: by-order
+          KeySchema:
+            - { AttributeName: OrderId, KeyType: HASH }
+            - { AttributeName: CreatedAtUtc, KeyType: RANGE }
+          Projection: { ProjectionType: ALL }
+
+  UserProjectionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: UserId, AttributeType: S }
+      KeySchema:
+        - { AttributeName: UserId, KeyType: HASH }
+
+  # --- Compute -------------------------------------------------------------
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 14
+
+  NotificationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      # Produced by scripts/build.sh (dotnet publish in a container), so deploying
+      # needs neither a local .NET SDK nor `sam build`.
+      CodeUri: build/function/
+      Handler: FiapGames.Notifications.Function::FiapGames.Notifications.Function.Function::HandleAsync
+      LoggingConfig:
+        LogGroup: !Ref FunctionLogGroup
+      Environment:
+        Variables:
+          NOTIFICATIONS_TABLE: !Ref NotificationsTable
+          USER_PROJECTIONS_TABLE: !Ref UserProjectionsTable
+          EMAIL_PROVIDER: !Ref EmailProvider
+          RESEND_API_KEY: !Ref ResendApiKey
+          RESEND_FROM_ADDRESS: !Ref ResendFromAddress
+      Policies:
+        # Least privilege: item reads/writes on these two tables only (SAM adds the
+        # SQS receive/delete permissions for the event source below on its own).
+        - DynamoDBCrudPolicy: { TableName: !Ref NotificationsTable }
+        - DynamoDBCrudPolicy: { TableName: !Ref UserProjectionsTable }
+      Events:
+        FromQueue:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt NotificationsQueue.Arn
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 5
+            # A failed record is retried on its own instead of failing the whole batch.
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            # Caps parallel invocations: protects the email provider's rate limit and a
+            # new account's small concurrency quota. 2 is the minimum SQS allows.
+            ScalingConfig:
+              MaximumConcurrency: 2
+
+  # --- Access for the cluster ---------------------------------------------
+  # Two IAM users, each able to do exactly one thing. They have no access keys here:
+  # create them by hand (see README) so the secrets never pass through CloudFormation.
+  BridgeUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: send-to-notifications-queue
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [sqs:SendMessage, sqs:GetQueueUrl]
+                Resource: !GetAtt NotificationsQueue.Arn
+
+  ReaderUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: read-notifications
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt NotificationsTable.Arn
+                  - !Sub '${NotificationsTable.Arn}/index/*'
+
+Outputs:
+  QueueUrl:
+    Description: The sqs-bridge sends here.
+    Value: !Ref NotificationsQueue
+  DeadLetterQueueUrl:
+    Value: !Ref DeadLetterQueue
+  NotificationsTableName:
+    Description: Read by notifications-api (read-only).
+    Value: !Ref NotificationsTable
+  UserProjectionsTableName:
+    Value: !Ref UserProjectionsTable
+  BridgeUserName:
+    Description: IAM user the sqs-bridge authenticates as (create an access key for it).
+    Value: !Ref BridgeUser
+  ReaderUserName:
+    Description: IAM user notifications-api authenticates as (create an access key for it).
+    Value: !Ref ReaderUser
+  FunctionName:
+    Value: !Ref NotificationsFunction

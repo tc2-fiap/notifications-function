@@ -1,0 +1,6 @@
+build/
+.aws-sam/
+bin/
+obj/
+TestResults/
+*.user

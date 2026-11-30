@@ -1,0 +1,15 @@
+{
+  "Records": [
+    {
+      "messageId": "11111111-1111-1111-1111-111111111111",
+      "receiptHandle": "local-test",
+      "body": "{\"type\":\"UserCreatedEvent\",\"payload\":{\"userId\":\"7b0d1c7e-5f1a-4a54-9a64-0c3b3c6f0001\",\"name\":\"Ana\",\"email\":\"ana@example.com\"}}",
+      "attributes": {},
+      "messageAttributes": {},
+      "md5OfBody": "",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:us-east-1:000000000000:local",
+      "awsRegion": "us-east-1"
+    }
+  ]
+}
