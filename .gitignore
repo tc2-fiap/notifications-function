@@ -4,3 +4,11 @@ bin/
 obj/
 TestResults/
 *.user
+
+# Terraform: local state holds resource ids and, if set, the Resend key -- never commit it.
+terraform/.terraform/
+terraform/.build/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
+terraform/crash.log

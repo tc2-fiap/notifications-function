@@ -39,7 +39,7 @@ You need an AWS account, the [AWS CLI](https://docs.aws.amazon.com/cli/latest/us
 3. Build and deploy:
    ```bash
    make build
-   sam deploy --guided      # first time: accept the defaults from samconfig.toml (us-east-1)
+   sam deploy --guided      # first time: accept the defaults from samconfig.toml (us-east-2)
    ```
    Parameters: `EmailProvider` stays `console` (emails only appear in CloudWatch Logs) unless you pass `EmailProvider=resend ResendApiKey=… `.
 4. **Create the two access keys the cluster needs** (the template creates the users but deliberately no keys, so secrets never pass through CloudFormation). The user names are in the stack outputs:
@@ -52,6 +52,36 @@ You need an AWS account, the [AWS CLI](https://docs.aws.amazon.com/cli/latest/us
 5. Watch it work: `make logs`. Failed messages accumulate in the dead-letter queue (`DeadLetterQueueUrl` output).
 
 **Tear down** (stops all cost): `sam delete --stack-name fiap-games-notifications`, then delete the two access keys.
+
+### Is my AWS account ready to deploy?
+
+The most common reason these services are denied is the **region** (a Free-plan account is assigned one, see below); a brand-new account can also spend up to two days in verification, during which they may be denied too. There is **no single documented "verified" command**; these are the checks, from most to least direct:
+
+1. `export AWS_PROFILE=<your profile> && bash scripts/aws-probe.sh` — if Lambda, SQS, DynamoDB and CloudFormation all show `LIBERADO`, you can deploy. This is the strongest signal; it only reads, and creates nothing.
+2. `aws account get-account-information --query AccountState --output text` — returns `PENDING_ACTIVATION`, `ACTIVE`, `SUSPENDED` or `CLOSED` ([API reference](https://docs.aws.amazon.com/accounts/latest/APIReference/API_GetAccountInformation.html)). It is **not confirmed** that `PENDING_ACTIVATION` is the same state as the console's "verification in progress" message, and the call can be denied by the same policy (the probe prints this value too).
+3. CloudShell (the terminal icon in the console) opens without the "account verification is in progress" error.
+4. The e-mail from AWS confirming activation. If more than about two days pass, open a case in the Support Center (account and billing support is free).
+
+
+> **Full record of a real deploy, in order, with the pitfalls (region, `sam build` without a local .NET SDK — use `make build`):** [`AWS_DEPLOY_WALKTHROUGH`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.en-US.md).
+
+> **Region matters.** A Free-plan account is assigned one region (shown in the console, e.g. *us-east-2 (Ohio)*); in any other region Lambda, SQS, DynamoDB and CloudFormation are denied with `explicit deny in a service control policy`. The defaults here are `us-east-2`. Probe your own with `AWS_DEFAULT_REGION=<region> bash scripts/aws-probe.sh`. See `../documentation/spec/notes.md` 104.
+
+### Optional: deploy with Terraform instead of SAM
+
+**Terraform does not bypass whatever is blocking CloudFormation on a brand-new account.** On the account this was built on, a service control policy denied CloudFormation **and** Lambda, SQS and DynamoDB (`bash scripts/aws-probe.sh` shows what your account allows), so `sam deploy` and `terraform apply` would both fail. The cause is **not yet known**: either the AWS Free plan's service restrictions ([plans and their limits](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)), or a new-account verification still in progress (CloudShell said "account verification is in progress ... up to two days for new accounts"). Use the checks above; if the services are still denied after verification, upgrading to the Paid plan lifts the Free-plan policy and keeps your remaining credits. Once they are allowed, SAM is the primary way to deploy, and `terraform/` stays as an optional equivalent for anyone who prefers Terraform (it has been validated but **never applied**); it defines **the same resources as `template.yaml`** (queue and dead-letter queue, two DynamoDB tables, the function, its log group, and the two least-privilege IAM users). Use **one** of the two on a given account, not both. This path needs Terraform 1.6 or newer.
+
+```bash
+export AWS_PROFILE=fiap
+make tf-init       # downloads the providers
+make tf-plan       # builds the package, then shows what will be created: read it
+make tf-apply      # type "yes" to confirm
+terraform -chdir=terraform output     # same names as the SAM stack's Outputs
+```
+
+Then continue from step 4 above (the two access keys) exactly as for SAM. **Tear down:** `make tf-destroy`.
+
+Two things to know: the Terraform **state is a local file** (`terraform/terraform.tfstate`, ignored by git) that holds resource ids and, if you set one, the Resend key, so never commit or share it; and nothing checks that `template.yaml` and `terraform/` stay identical, so a change to one is a change to the other. See `../documentation/spec/notes.md` 104.
 
 ## Documentation
 

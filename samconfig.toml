@@ -2,7 +2,13 @@ version = 0.1
 
 [default.deploy.parameters]
 stack_name = "fiap-games-notifications"
-region = "us-east-1"
+region = "us-east-2"
 capabilities = "CAPABILITY_IAM"
 resolve_s3 = true
 confirm_changeset = true
+s3_prefix = "fiap-games-notifications"
+parameter_overrides = "EmailProvider=\"console\" ResendFromAddress=\"onboarding@resend.dev\""
+image_repositories = []
+
+[default.global.parameters]
+region = "us-east-2"
