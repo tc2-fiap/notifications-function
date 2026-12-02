@@ -11,6 +11,7 @@ locals {
 resource "aws_sqs_queue" "dlq" {
   name                      = "${var.name}-dlq"
   message_retention_seconds = 1209600 # 14 days, the maximum
+  sqs_managed_sse_enabled   = true    # encrypted at rest with an SQS-owned key (free)
 }
 
 resource "aws_sqs_queue" "notifications" {
@@ -18,6 +19,7 @@ resource "aws_sqs_queue" "notifications" {
   # Must be >= the function timeout (AWS recommends 6x). It is also the retry delay for a failed
   # record, such as a payment event that raced its UserCreatedEvent.
   visibility_timeout_seconds = 90
+  sqs_managed_sse_enabled    = true
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dlq.arn

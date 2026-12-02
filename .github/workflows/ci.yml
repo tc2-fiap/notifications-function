@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# Least privilege by default; a job that needs more (the image push needs packages: write) asks for it itself.
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -13,8 +17,8 @@ jobs:
         ports:
           - 8000:8000
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: 10.0.x
       - name: Test (including the DynamoDB store tests against DynamoDB Local)
@@ -28,13 +32,32 @@ jobs:
           pip install aws-sam-cli
           sam validate --lint
 
+  dependency-audit:
+    name: Dependency audit (known vulnerabilities)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+      # Fails the build when any project (direct or transitive dependency) uses a NuGet package with a published advisory.
+      - name: Fail on a known-vulnerable NuGet package
+        run: |
+          status=0
+          for p in $(find . -name '*.csproj' -not -path '*/obj/*'); do
+            out=$(dotnet list "$p" package --vulnerable --include-transitive 2>&1)
+            echo "$out"
+            if echo "$out" | grep -q 'has the following vulnerable packages'; then status=1; fi
+          done
+          exit $status
+
   # Deploys the Lambda stack, only for a push to main that passed the tests above.
   # Needs two secrets (org-level, shared with this repo only, or repo-level):
   #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY  -- of a dedicated IAM deploy user.
   # Without them the job is skipped (it does not fail), so CI stays green on forks and
   # before the secrets exist. See documentation/technical-assessment/AWS_DEPLOY_WALKTHROUGH.
   deploy:
-    needs: build-and-test
+    needs: [build-and-test, dependency-audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -47,15 +70,15 @@ jobs:
       - name: Skip when the AWS secrets are not configured
         if: env.HAS_AWS_KEYS != 'true'
         run: echo "::notice::AWS secrets not set; skipping the deploy."
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: env.HAS_AWS_KEYS == 'true'
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         if: env.HAS_AWS_KEYS == 'true'
         with:
           dotnet-version: 10.0.x
-      - uses: aws-actions/setup-sam@v2
+      - uses: aws-actions/setup-sam@f84ec7d548307efafe33230528756de3c5841a17 # v2
         if: env.HAS_AWS_KEYS == 'true'
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         if: env.HAS_AWS_KEYS == 'true'
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}

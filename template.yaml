@@ -37,6 +37,7 @@ Resources:
     Type: AWS::SQS::Queue
     Properties:
       MessageRetentionPeriod: 1209600 # 14 days, the maximum
+      SqsManagedSseEnabled: true # encrypted at rest with an SQS-owned key (free); a scan flagged the queue as unencrypted
 
   NotificationsQueue:
     Type: AWS::SQS::Queue
@@ -44,6 +45,7 @@ Resources:
       # Must be >= the function timeout; AWS recommends 6x. It is also the retry
       # delay for a failed record (a payment racing its UserCreatedEvent).
       VisibilityTimeout: 90
+      SqsManagedSseEnabled: true
       RedrivePolicy:
         deadLetterTargetArn: !GetAtt DeadLetterQueue.Arn
         maxReceiveCount: 5
