@@ -49,6 +49,7 @@ Imagem: `ghcr.io/tc2-fiap/notifications-function-local`, construída pelo CI des
 | `SQS_DLQ_NAME` | não | `fiap-notifications-dlq` | fila de mensagens mortas (criada ao iniciar) |
 | `SQS_VISIBILITY_TIMEOUT` | não | `10` | segundos até uma mensagem que falhou ser entregue de novo |
 | `EMAIL_PROVIDER` | não | `console` | `console` registra o e-mail no log, `resend` envia de verdade (precisa de `RESEND_API_KEY`) |
+| `NOTIFICATION_SOURCE` | não | `lambda-local` | valor gravado no `source` de cada linha: `lambda` ou `lambda-local`. A própria função grava `lambda` quando a variável não existe, então na Lambda não há o que configurar |
 | `AWS_REGION` | não | `us-east-2` | região enviada aos emuladores |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | não | `local` | os emuladores ignoram; o SDK exige alguma |
 

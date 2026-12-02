@@ -49,6 +49,7 @@ Image: `ghcr.io/tc2-fiap/notifications-function-local`, built by this repo's CI.
 | `SQS_DLQ_NAME` | no | `fiap-notifications-dlq` | dead-letter queue (created on start) |
 | `SQS_VISIBILITY_TIMEOUT` | no | `10` | seconds before a failed message is delivered again |
 | `EMAIL_PROVIDER` | no | `console` | `console` logs the e-mail, `resend` sends it (needs `RESEND_API_KEY`) |
+| `NOTIFICATION_SOURCE` | no | `lambda-local` | value written in each row's `source`: `lambda` or `lambda-local`. The function itself writes `lambda` when it is unset, so on Lambda nothing is configured |
 | `AWS_REGION` | no | `us-east-2` | region sent to the emulators |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | no | `local` | the emulators ignore them; the SDK wants some |
 
