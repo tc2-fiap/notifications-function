@@ -102,7 +102,12 @@ internal static class Composition
         var dynamoEndpoint = Environment.GetEnvironmentVariable("DYNAMODB_ENDPOINT");
         var dynamo = string.IsNullOrWhiteSpace(dynamoEndpoint)
             ? new AmazonDynamoDBClient()
-            : new AmazonDynamoDBClient(new AmazonDynamoDBConfig
+            : new AmazonDynamoDBClient(
+                // The emulator ignores credentials, but the SDK refuses to call without any (there is no IAM role off AWS).
+                new Amazon.Runtime.BasicAWSCredentials(
+                    Environment.GetEnvironmentVariable("AWS_ACCESS_KEY_ID") ?? "local",
+                    Environment.GetEnvironmentVariable("AWS_SECRET_ACCESS_KEY") ?? "local"),
+                new AmazonDynamoDBConfig
             {
                 ServiceURL = dynamoEndpoint,
                 AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-2"
