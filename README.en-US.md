@@ -63,7 +63,7 @@ docker run --rm --network fiap-local \
   ghcr.io/tc2-fiap/notifications-function-local
 ```
 
-Send it `UserCreatedEvent` / `PaymentProcessedEvent` bodies (`events/*.json` has samples) or let `sqs-bridge` do it. In the cluster, `orchestration` starts all three containers with `global.aws.local.enabled=true`, and Docker Compose with `make local-aws`. `notifications-api` reads the same table with `Dynamo__ServiceUrl` (see its README).
+Send it `UserCreatedEvent` / `PaymentProcessedEvent` bodies (`events/*.json` has samples) or let `sqs-bridge` do it. In the cluster, `orchestration` starts all three containers with `global.aws.local.enabled=true`, and Docker Compose with `make local-aws`. `notifications-api` reads the same table with `DynamoLocal__ServiceUrl` (see its README).
 
 ### AWS: the Lambda
 
