@@ -53,6 +53,10 @@ Você precisa de uma conta AWS, do [AWS CLI](https://docs.aws.amazon.com/cli/lat
 
 **Desmontar** (zera o custo): `sam delete --stack-name fiap-games-notifications` e apague as duas chaves de acesso.
 
+### Deploy automático pelo GitHub
+
+Um push na `main` que passe nos testes reimplanta a stack (job `deploy` em `.github/workflows/ci.yml`; decisão no `notes.md` 105). Precisa de dois segredos, `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY`, de um **usuário IAM de deploy dedicado** (permissões de CloudFormation, Lambda, SQS, DynamoDB, IAM e S3) — criados em *Settings → Secrets and variables → Actions* da organização `tc2-fiap` e compartilhados só com este repositório. Sem eles o job é pulado, não falha. Uma stack implantada à mão com chave do Resend volta a `EmailProvider=console` no próximo deploy automático (o job não passa sobrescritas de parâmetros). Não coloque essas chaves em nenhum outro lugar.
+
 ### Minha conta AWS está pronta para implantar?
 
 O motivo mais comum para esses serviços serem negados é a **região** (uma conta do plano gratuito é atribuída a uma só, veja abaixo); uma conta recém-criada também pode ficar até dois dias em verificação, e nesse período eles podem ser negados. **Não existe um comando documentado que diga "verificada"**; estas são as verificações, da mais direta à menos direta:

@@ -27,3 +27,43 @@ jobs:
         run: |
           pip install aws-sam-cli
           sam validate --lint
+
+  # Deploys the Lambda stack, only for a push to main that passed the tests above.
+  # Needs two secrets (org-level, shared with this repo only, or repo-level):
+  #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY  -- of a dedicated IAM deploy user.
+  # Without them the job is skipped (it does not fail), so CI stays green on forks and
+  # before the secrets exist. See documentation/technical-assessment/AWS_DEPLOY_WALKTHROUGH.
+  deploy:
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-notifications-function   # never two deploys of the same stack at once
+      cancel-in-progress: false
+    env:
+      AWS_REGION: us-east-2
+      HAS_AWS_KEYS: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+    steps:
+      - name: Skip when the AWS secrets are not configured
+        if: env.HAS_AWS_KEYS != 'true'
+        run: echo "::notice::AWS secrets not set; skipping the deploy."
+      - uses: actions/checkout@v4
+        if: env.HAS_AWS_KEYS == 'true'
+      - uses: actions/setup-dotnet@v4
+        if: env.HAS_AWS_KEYS == 'true'
+        with:
+          dotnet-version: 10.0.x
+      - uses: aws-actions/setup-sam@v2
+        if: env.HAS_AWS_KEYS == 'true'
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: env.HAS_AWS_KEYS == 'true'
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Publish the function package (template.yaml's CodeUri is build/function)
+        if: env.HAS_AWS_KEYS == 'true'
+        run: dotnet publish src/FiapGames.Notifications.Function -c Release -r linux-arm64 --self-contained false -o build/function
+      - name: Deploy the stack
+        if: env.HAS_AWS_KEYS == 'true'
+        run: sam deploy --no-confirm-changeset --no-fail-on-empty-changeset

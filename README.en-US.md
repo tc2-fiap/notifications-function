@@ -53,6 +53,10 @@ You need an AWS account, the [AWS CLI](https://docs.aws.amazon.com/cli/latest/us
 
 **Tear down** (stops all cost): `sam delete --stack-name fiap-games-notifications`, then delete the two access keys.
 
+### Automatic deploy from GitHub
+
+A push to `main` that passes the tests redeploys the stack (`deploy` job in `.github/workflows/ci.yml`; decision in `notes.md` 105). It needs two secrets, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, of a **dedicated IAM deploy user** (CloudFormation, Lambda, SQS, DynamoDB, IAM and S3 permissions) — created in the `tc2-fiap` organization's *Settings → Secrets and variables → Actions* and shared with this repository only. Without them the job is skipped, not failed. A stack deployed by hand with a Resend key goes back to `EmailProvider=console` on the next automatic deploy (the job passes no parameter overrides). Never put these keys anywhere else.
+
 ### Is my AWS account ready to deploy?
 
 The most common reason these services are denied is the **region** (a Free-plan account is assigned one, see below); a brand-new account can also spend up to two days in verification, during which they may be denied too. There is **no single documented "verified" command**; these are the checks, from most to least direct:
