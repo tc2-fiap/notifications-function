@@ -24,11 +24,57 @@ Same behaviour the old `notifications-api` consumers had, same dedupe keys, subj
 - **Partial batch failure**: a bad record is reported by id and retried alone, then dead-lettered after 5 receives; it does not fail or re-send the other nine in its batch.
 - A payment event that arrives before its user's projection (two queues, no ordering) fails and is retried instead of being dropped.
 
+## Where it runs
+
+The same `Function` code runs in two places; which one is a deployment choice (`global.notifications.processor` and `global.aws.*` in [`orchestration`](https://github.com/tc2-fiap/orchestration)).
+
+| | Queue | Table | What invokes the function |
+|---|---|---|---|
+| **AWS** | SQS | DynamoDB | the Lambda service, through the SQS trigger in `template.yaml` |
+| **Local** | ElasticMQ | DynamoDB Local | the runner, `src/FiapGames.Notifications.Function.LocalRunner` |
+
+### Local: the runner
+
+The runner stands in for the SQS trigger. It creates the work queue, the dead-letter queue (redrive after 5 receives, like `template.yaml`) and the two tables from `DynamoSchema`, then long-polls the queue, hands each batch of up to 10 messages to `Function.HandleAsync` and deletes the ones that succeeded; a message reported in `BatchItemFailures` stays on the queue and is delivered again after the visibility timeout. The function itself is untouched: on a local table it only needs `DYNAMODB_ENDPOINT` (and fake credentials, which it supplies).
+
+Image: `ghcr.io/tc2-fiap/notifications-function-local`, built by this repo's CI. Configuration, all through environment variables:
+
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `SQS_ENDPOINT` | yes | | SQS endpoint (ElasticMQ), e.g. `http://elasticmq:9324` |
+| `DYNAMODB_ENDPOINT` | yes | | DynamoDB endpoint (DynamoDB Local), e.g. `http://dynamodb-local:8000` |
+| `NOTIFICATIONS_TABLE` | yes | | notifications table (created on start) |
+| `USER_PROJECTIONS_TABLE` | yes | | user projections table (created on start) |
+| `SQS_QUEUE_NAME` | no | `fiap-notifications` | work queue (created on start) |
+| `SQS_DLQ_NAME` | no | `fiap-notifications-dlq` | dead-letter queue (created on start) |
+| `SQS_VISIBILITY_TIMEOUT` | no | `10` | seconds before a failed message is delivered again |
+| `EMAIL_PROVIDER` | no | `console` | `console` logs the e-mail, `resend` sends it (needs `RESEND_API_KEY`) |
+| `AWS_REGION` | no | `us-east-2` | region sent to the emulators |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | no | `local` | the emulators ignore them; the SDK wants some |
+
+```bash
+docker network create fiap-local
+docker run -d --network fiap-local --name elasticmq softwaremill/elasticmq-native
+docker run -d --network fiap-local --name dynamodb-local amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
+docker run --rm --network fiap-local \
+  -e SQS_ENDPOINT=http://elasticmq:9324 -e DYNAMODB_ENDPOINT=http://dynamodb-local:8000 \
+  -e NOTIFICATIONS_TABLE=fiap-notifications -e USER_PROJECTIONS_TABLE=fiap-user-projections \
+  ghcr.io/tc2-fiap/notifications-function-local
+```
+
+Send it `UserCreatedEvent` / `PaymentProcessedEvent` bodies (`events/*.json` has samples) or let `sqs-bridge` do it. In the cluster, `orchestration` starts all three containers with `global.aws.local.enabled=true`, and Docker Compose with `make local-aws`. `notifications-api` reads the same table with `Dynamo__ServiceUrl` (see its README).
+
+### AWS: the Lambda
+
+Deploy with SAM (or Terraform) as described in [Deploy to AWS](#deploy-to-aws--step-by-step) below. The function reads `NOTIFICATIONS_TABLE`, `USER_PROJECTIONS_TABLE`, `EMAIL_PROVIDER` and, for `resend`, `RESEND_API_KEY` / `RESEND_FROM_ADDRESS` from the stack; `DYNAMODB_ENDPOINT` stays unset, so the SDK talks to the real DynamoDB with the function's role. Region: the one assigned to your account (`us-east-2` here).
+
 ## Test
 
 ```bash
-make test        # all tests, with coverage; Docker only (DynamoDB Local starts itself, through Testcontainers)
+make test        # all 34 tests, with coverage; Docker only (DynamoDB Local and ElasticMQ start themselves, through Testcontainers)
 ```
+
+`scripts/test.sh` runs the suite inside a .NET SDK container (what `make test` calls). Besides the handler and e-mail unit tests, the integration tests cover the DynamoDB store (20 concurrent claims, one winner), the default constructor against DynamoDB Local with no AWS credentials, and the runner against ElasticMQ and DynamoDB Local (a good message lands in the table and leaves the queue; one the function cannot handle ends in the dead-letter queue). Without Docker they are skipped with a message. If `DYNAMODB_ENDPOINT` or `SQS_ENDPOINT` is set, that emulator is used instead of a container.
 
 ## Deploy to AWS — step by step
 
@@ -67,7 +113,7 @@ The most common reason these services are denied is the **region** (a Free-plan 
 4. The e-mail from AWS confirming activation. If more than about two days pass, open a case in the Support Center (account and billing support is free).
 
 
-> **Full record of a real deploy, in order, with the pitfalls (region, `sam build` without a local .NET SDK — use `make build`):** [`AWS_DEPLOY_WALKTHROUGH`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.en-US.md).
+> **Full record of a real deploy, in order, with the pitfalls (region, `sam build` without a local .NET SDK — use `make build`):** [`AWS_DEPLOY_WALKTHROUGH`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.md).
 
 > **Region matters.** A Free-plan account is assigned one region (shown in the console, e.g. *us-east-2 (Ohio)*); in any other region Lambda, SQS, DynamoDB and CloudFormation are denied with `explicit deny in a service control policy`. The defaults here are `us-east-2`. Probe your own with `AWS_DEFAULT_REGION=<region> bash scripts/aws-probe.sh`. See `../documentation/spec/notes.md` 104.
 

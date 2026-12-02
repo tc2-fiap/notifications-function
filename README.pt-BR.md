@@ -24,11 +24,57 @@ O mesmo comportamento dos antigos consumers do `notifications-api`, com as mesma
 - **Falha parcial de lote**: um registro ruim é reportado por id e reprocessado sozinho, indo para a fila de mensagens mortas após 5 recebimentos; ele não falha nem reenvia as outras nove do lote.
 - Um evento de pagamento que chega antes da projeção do seu usuário (duas filas, sem ordem entre elas) falha e é reprocessado em vez de descartado.
 
+## Onde roda
+
+O mesmo código da `Function` roda em dois lugares; qual deles é uma escolha de implantação (`global.notifications.processor` e `global.aws.*` no [`orchestration`](https://github.com/tc2-fiap/orchestration)).
+
+| | Fila | Tabela | Quem aciona a função |
+|---|---|---|---|
+| **AWS** | SQS | DynamoDB | o serviço Lambda, pelo gatilho SQS do `template.yaml` |
+| **Local** | ElasticMQ | DynamoDB Local | o runner, `src/FiapGames.Notifications.Function.LocalRunner` |
+
+### Local: o runner
+
+O runner faz o papel do gatilho SQS. Ele cria a fila de trabalho, a fila de mensagens mortas (redrive após 5 recebimentos, como no `template.yaml`) e as duas tabelas a partir de `DynamoSchema`, depois faz long polling na fila, entrega cada lote de até 10 mensagens a `Function.HandleAsync` e apaga as que deram certo; uma mensagem listada em `BatchItemFailures` continua na fila e é entregue de novo depois do tempo de visibilidade. A função em si não muda: com uma tabela local ela só precisa de `DYNAMODB_ENDPOINT` (e de credenciais de mentira, que ela mesma fornece).
+
+Imagem: `ghcr.io/tc2-fiap/notifications-function-local`, construída pelo CI deste repositório. Configuração, toda por variáveis de ambiente:
+
+| Variável | Obrigatória | Padrão | Significado |
+|---|---|---|---|
+| `SQS_ENDPOINT` | sim | | endpoint da SQS (ElasticMQ), por exemplo `http://elasticmq:9324` |
+| `DYNAMODB_ENDPOINT` | sim | | endpoint do DynamoDB (DynamoDB Local), por exemplo `http://dynamodb-local:8000` |
+| `NOTIFICATIONS_TABLE` | sim | | tabela de notificações (criada ao iniciar) |
+| `USER_PROJECTIONS_TABLE` | sim | | tabela de projeções de usuário (criada ao iniciar) |
+| `SQS_QUEUE_NAME` | não | `fiap-notifications` | fila de trabalho (criada ao iniciar) |
+| `SQS_DLQ_NAME` | não | `fiap-notifications-dlq` | fila de mensagens mortas (criada ao iniciar) |
+| `SQS_VISIBILITY_TIMEOUT` | não | `10` | segundos até uma mensagem que falhou ser entregue de novo |
+| `EMAIL_PROVIDER` | não | `console` | `console` registra o e-mail no log, `resend` envia de verdade (precisa de `RESEND_API_KEY`) |
+| `AWS_REGION` | não | `us-east-2` | região enviada aos emuladores |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | não | `local` | os emuladores ignoram; o SDK exige alguma |
+
+```bash
+docker network create fiap-local
+docker run -d --network fiap-local --name elasticmq softwaremill/elasticmq-native
+docker run -d --network fiap-local --name dynamodb-local amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
+docker run --rm --network fiap-local \
+  -e SQS_ENDPOINT=http://elasticmq:9324 -e DYNAMODB_ENDPOINT=http://dynamodb-local:8000 \
+  -e NOTIFICATIONS_TABLE=fiap-notifications -e USER_PROJECTIONS_TABLE=fiap-user-projections \
+  ghcr.io/tc2-fiap/notifications-function-local
+```
+
+Envie corpos de `UserCreatedEvent` / `PaymentProcessedEvent` (há exemplos em `events/*.json`) ou deixe o `sqs-bridge` fazer isso. No cluster, o `orchestration` sobe os três contêineres com `global.aws.local.enabled=true`, e o Docker Compose com `make local-aws`. O `notifications-api` lê a mesma tabela com `Dynamo__ServiceUrl` (veja o README dele).
+
+### AWS: a Lambda
+
+Implante com SAM (ou Terraform) como em [Implantar na AWS](#implantar-na-aws--passo-a-passo) abaixo. A função lê `NOTIFICATIONS_TABLE`, `USER_PROJECTIONS_TABLE`, `EMAIL_PROVIDER` e, para `resend`, `RESEND_API_KEY` / `RESEND_FROM_ADDRESS` da stack; `DYNAMODB_ENDPOINT` fica sem valor, então o SDK fala com o DynamoDB real usando o papel da função. Região: a atribuída à sua conta (`us-east-2` aqui).
+
 ## Testar
 
 ```bash
-make test        # todos os testes, com cobertura; só Docker (o DynamoDB Local sobe sozinho, por Testcontainers)
+make test        # os 34 testes, com cobertura; só Docker (o DynamoDB Local e o ElasticMQ sobem sozinhos, por Testcontainers)
 ```
+
+O `scripts/test.sh` roda a suíte dentro de um contêiner com o SDK .NET (é o que o `make test` chama). Além dos testes unitários do handler e do e-mail, os de integração cobrem o armazenamento no DynamoDB (20 reivindicações concorrentes, uma vencedora), o construtor padrão contra o DynamoDB Local sem credenciais AWS e o runner contra o ElasticMQ e o DynamoDB Local (uma mensagem boa vai para a tabela e sai da fila; uma que a função não sabe tratar termina na fila de mensagens mortas). Sem Docker eles são ignorados com uma mensagem. Se `DYNAMODB_ENDPOINT` ou `SQS_ENDPOINT` estiver definida, esse emulador é usado no lugar de um contêiner.
 
 ## Implantar na AWS — passo a passo
 
@@ -67,7 +113,7 @@ O motivo mais comum para esses serviços serem negados é a **região** (uma con
 4. O e-mail da AWS confirmando a ativação. Se passarem mais de uns dois dias, abra um caso no Support Center (o suporte de conta e cobrança é gratuito).
 
 
-> **Registro completo de um deploy real, em ordem, com as armadilhas (região, `sam build` sem SDK .NET local — use `make build`):** [`AWS_DEPLOY_WALKTHROUGH`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.pt-BR.md).
+> **Registro completo de um deploy real, em ordem, com as armadilhas (região, `sam build` sem SDK .NET local — use `make build`):** [`AWS_DEPLOY_WALKTHROUGH`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.md).
 
 > **A região importa.** Uma conta do plano gratuito fica atribuída a uma região (aparece no console, por exemplo *us-east-2 (Ohio)*); em qualquer outra, Lambda, SQS, DynamoDB e CloudFormation são negados com `explicit deny in a service control policy`. Os padrões aqui são `us-east-2`. Teste a sua com `AWS_DEFAULT_REGION=<região> bash scripts/aws-probe.sh`. Veja `../documentation/spec/notes.md` 104.
 
