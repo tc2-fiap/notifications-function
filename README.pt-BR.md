@@ -19,6 +19,7 @@ O mesmo comportamento dos antigos consumers do `notifications-api`, com as mesma
 
 - `UserCreatedEvent` → atualiza a projeção do usuário e envia o e-mail de boas-vindas (`user-created:{UserId}`).
 - `PaymentProcessedEvent` → busca o endereço do usuário e envia o e-mail de compra confirmada ou de pagamento recusado (`payment-processed:{OrderId}`).
+- **Etiquetada**: toda linha que ela grava leva `Source = "lambda"`, que o `notifications-api` mostra para o operador distinguir de uma notificação que o próprio cluster processou (`Notifications__Processor`, `../documentation/spec/notes.md` 106).
 - **Idempotente**: o SQS entrega pelo menos uma vez, então uma linha é *reivindicada* com um put condicional no DynamoDB antes de qualquer envio. Uma mensagem reentregue não consegue enviar um segundo e-mail — verificado contra o DynamoDB Local com 20 reivindicações concorrentes e exatamente uma vencedora.
 - **Falha parcial de lote**: um registro ruim é reportado por id e reprocessado sozinho, indo para a fila de mensagens mortas após 5 recebimentos; ele não falha nem reenvia as outras nove do lote.
 - Um evento de pagamento que chega antes da projeção do seu usuário (duas filas, sem ordem entre elas) falha e é reprocessado em vez de descartado.

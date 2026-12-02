@@ -122,6 +122,7 @@ public class DynamoStoreTests : IAsyncLifetime
 
         var item = Assert.Single(byOrder.Items);
         Assert.Equal("Sent", item["Status"].S);
+        Assert.Equal("lambda", item["Source"].S);
         Assert.Equal("Resend", item["Channel"].S);
         Assert.Equal("req", item["ProviderRequestPayload"].S);
 

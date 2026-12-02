@@ -7,6 +7,9 @@ namespace FiapGames.Notifications.Function.Infrastructure.Dynamo;
 
 public sealed class DynamoNotificationStore : INotificationStore
 {
+    /// <summary>Which processor wrote the row. notifications-api shows it next to every notification, so an operator can tell a Lambda-processed one from one the cluster processed itself.</summary>
+    public const string NotificationSource = "lambda";
+
     private readonly IAmazonDynamoDB _dynamo;
     private readonly string _table;
 
@@ -64,6 +67,7 @@ public sealed class DynamoNotificationStore : INotificationStore
             ["Body"] = new(n.Body),
             ["Channel"] = new(n.Channel.ToString()),
             ["Status"] = new(n.Status.ToString()),
+            ["Source"] = new(NotificationSource),
             ["CreatedAtUtc"] = new(n.CreatedAtUtc.ToString("O")),
             ["ListKey"] = new(DynamoTables.ListPartition)
         };

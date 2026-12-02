@@ -19,6 +19,7 @@ Same behaviour the old `notifications-api` consumers had, same dedupe keys, subj
 
 - `UserCreatedEvent` → refreshes the user projection, sends the welcome email (`user-created:{UserId}`).
 - `PaymentProcessedEvent` → looks up the user's address, sends the purchase-confirmed or payment-failed email (`payment-processed:{OrderId}`).
+- **Tagged**: every row it writes carries `Source = "lambda"`, which `notifications-api` shows so an operator can tell it from a notification the cluster processed itself (`Notifications__Processor`, `../documentation/spec/notes.md` 106).
 - **Idempotent**: SQS is at-least-once, so a row is *claimed* with a DynamoDB conditional put before any send. A redelivered message cannot send a second email — verified against DynamoDB Local with 20 concurrent claims and exactly one winner.
 - **Partial batch failure**: a bad record is reported by id and retried alone, then dead-lettered after 5 receives; it does not fail or re-send the other nine in its batch.
 - A payment event that arrives before its user's projection (two queues, no ordering) fails and is retried instead of being dropped.
