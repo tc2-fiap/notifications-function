@@ -15,7 +15,7 @@ static string Required(string name) =>
 
 var sqsEndpoint = Required("SQS_ENDPOINT");
 var dynamoEndpoint = Required("DYNAMODB_ENDPOINT");
-var region = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-1";
+var region = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-2";
 var credentials = new BasicAWSCredentials(
     Environment.GetEnvironmentVariable("AWS_ACCESS_KEY_ID") ?? "local",
     Environment.GetEnvironmentVariable("AWS_SECRET_ACCESS_KEY") ?? "local");

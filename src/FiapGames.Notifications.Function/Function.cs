@@ -105,7 +105,7 @@ internal static class Composition
             : new AmazonDynamoDBClient(new AmazonDynamoDBConfig
             {
                 ServiceURL = dynamoEndpoint,
-                AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-1"
+                AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-2"
             });
 
         IEmailSender email = (Environment.GetEnvironmentVariable("EMAIL_PROVIDER") ?? "console").ToLowerInvariant() switch
