@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FiapGames.Notifications.Function\FiapGames.Notifications.Function.csproj" />
+    <ProjectReference Include="..\..\src\FiapGames.Notifications.Function.LocalRunner\FiapGames.Notifications.Function.LocalRunner.csproj" />
   </ItemGroup>
 
 </Project>

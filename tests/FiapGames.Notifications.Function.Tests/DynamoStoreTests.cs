@@ -28,43 +28,7 @@ public class DynamoStoreTests(DynamoLocalFixture dynamo) : IAsyncLifetime
             new BasicAWSCredentials("test", "test"),
             new AmazonDynamoDBConfig { ServiceURL = dynamo.Endpoint, AuthenticationRegion = "us-east-1" });
 
-        // Mirrors template.yaml's two tables. Keep in step with it by hand.
-        await _client.CreateTableAsync(new CreateTableRequest
-        {
-            TableName = _tables.Notifications,
-            BillingMode = BillingMode.PAY_PER_REQUEST,
-            AttributeDefinitions =
-            [
-                new("DedupeKey", ScalarAttributeType.S),
-                new("ListKey", ScalarAttributeType.S),
-                new("CreatedAtUtc", ScalarAttributeType.S),
-                new("OrderId", ScalarAttributeType.S)
-            ],
-            KeySchema = [new("DedupeKey", KeyType.HASH)],
-            GlobalSecondaryIndexes =
-            [
-                new GlobalSecondaryIndex
-                {
-                    IndexName = DynamoTables.ByCreatedIndex,
-                    KeySchema = [new("ListKey", KeyType.HASH), new("CreatedAtUtc", KeyType.RANGE)],
-                    Projection = new Projection { ProjectionType = ProjectionType.ALL }
-                },
-                new GlobalSecondaryIndex
-                {
-                    IndexName = DynamoTables.ByOrderIndex,
-                    KeySchema = [new("OrderId", KeyType.HASH), new("CreatedAtUtc", KeyType.RANGE)],
-                    Projection = new Projection { ProjectionType = ProjectionType.ALL }
-                }
-            ]
-        });
-
-        await _client.CreateTableAsync(new CreateTableRequest
-        {
-            TableName = _tables.UserProjections,
-            BillingMode = BillingMode.PAY_PER_REQUEST,
-            AttributeDefinitions = [new("UserId", ScalarAttributeType.S)],
-            KeySchema = [new("UserId", KeyType.HASH)]
-        });
+        await DynamoSchema.EnsureAsync(_client, _tables);
     }
 
     public Task DisposeAsync()

@@ -98,7 +98,15 @@ internal static class Composition
             Required("NOTIFICATIONS_TABLE"),
             Required("USER_PROJECTIONS_TABLE"));
 
-        var dynamo = new AmazonDynamoDBClient();
+        // DYNAMODB_ENDPOINT points at DynamoDB Local when the function runs outside AWS (the local runner); unset on Lambda.
+        var dynamoEndpoint = Environment.GetEnvironmentVariable("DYNAMODB_ENDPOINT");
+        var dynamo = string.IsNullOrWhiteSpace(dynamoEndpoint)
+            ? new AmazonDynamoDBClient()
+            : new AmazonDynamoDBClient(new AmazonDynamoDBConfig
+            {
+                ServiceURL = dynamoEndpoint,
+                AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-1"
+            });
 
         IEmailSender email = (Environment.GetEnvironmentVariable("EMAIL_PROVIDER") ?? "console").ToLowerInvariant() switch
         {
