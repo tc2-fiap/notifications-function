@@ -9,7 +9,7 @@ using FiapGames.Notifications.Function.LocalRunner;
 // service by feeding the queue's messages to the real Function. Everything comes from environment variables:
 //   SQS_ENDPOINT, DYNAMODB_ENDPOINT          the local emulators (required)
 //   NOTIFICATIONS_TABLE, USER_PROJECTIONS_TABLE, EMAIL_PROVIDER   read by the function itself, as on Lambda
-//   SQS_QUEUE_NAME, SQS_DLQ_NAME, SQS_VISIBILITY_TIMEOUT          optional
+//   SQS_QUEUE_NAME, SQS_DLQ_NAME, SQS_VISIBILITY_TIMEOUT, READY_FILE   optional (READY_FILE: touched once the queues and tables exist)
 static string Required(string name) =>
     Environment.GetEnvironmentVariable(name) is { Length: > 0 } v ? v : throw new InvalidOperationException($"Environment variable {name} is required.");
 
@@ -51,6 +51,8 @@ while (true)
     }
 }
 
+// Readiness signal for Kubernetes: the pod is only "ready" once the queue and the tables exist, so nothing is sent before.
+File.WriteAllText(Environment.GetEnvironmentVariable("READY_FILE") ?? "/tmp/ready", "ok");
 Console.WriteLine($"local notifications-function ready: queue {queueUrl}, tables {tables.Notifications} / {tables.UserProjections}");
 
 var poller = new QueuePoller(sqs, new Function(), queueUrl);
