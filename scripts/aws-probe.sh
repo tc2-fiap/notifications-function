@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only probe: asks each AWS service this stack needs a harmless "list" question and reports
 # which ones the account's policies allow. Creates and changes nothing. Used to learn, before
-# deploying, whether a Free-plan account blocks something the Lambda needs (notes.md 104).
+# deploying, whether the account's policies (plan or organization) block something the Lambda needs.
 #
 #   export AWS_PROFILE=<your profile>
 #   bash scripts/aws-probe.sh
@@ -44,6 +44,6 @@ probe "iam: roles      (papel da função)"     iam list-roles --max-items 1
 probe "iam: users      (usuários bridge/leitor)" iam list-users --max-items 1
 probe "logs            (logs da função)"      logs describe-log-groups --limit 1
 echo
-echo "Para comparar (já sabemos que o primeiro é bloqueado):"
+echo "Usados pelo SAM no deploy:"
 probe "cloudformation  (usado pelo SAM)"      cloudformation list-stacks
 probe "s3              (usado pelo SAM)"      s3api list-buckets

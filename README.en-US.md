@@ -67,7 +67,7 @@ Send it `UserCreatedEvent` / `PaymentProcessedEvent` bodies (`events/*.json` has
 
 ### AWS: the Lambda
 
-Deploy with SAM (or Terraform) as described in [Deploy to AWS](#deploy-to-aws--step-by-step) below. The function reads `NOTIFICATIONS_TABLE`, `USER_PROJECTIONS_TABLE`, `EMAIL_PROVIDER` and, for `resend`, `RESEND_API_KEY` / `RESEND_FROM_ADDRESS` from the stack; `DYNAMODB_ENDPOINT` stays unset, so the SDK talks to the real DynamoDB with the function's role. Region: the one assigned to your account (`us-east-2` here).
+Deploy with SAM (or Terraform) as described in [Deploy to AWS](#deploy-to-aws--step-by-step) below. The function reads `NOTIFICATIONS_TABLE`, `USER_PROJECTIONS_TABLE`, `EMAIL_PROVIDER` and, for `resend`, `RESEND_API_KEY` / `RESEND_FROM_ADDRESS` from the stack; `DYNAMODB_ENDPOINT` stays unset, so the SDK talks to the real DynamoDB with the function's role. Region: the one the stack is deployed in (`us-east-2` by default).
 
 ## Test
 
@@ -91,10 +91,9 @@ You need an AWS account, the [AWS CLI](https://docs.aws.amazon.com/cli/latest/us
    Parameters: `EmailProvider` stays `console` (emails only appear in CloudWatch Logs) unless you pass `EmailProvider=resend ResendApiKey=… `.
 4. **Create the two access keys the cluster needs** (the template creates the users but deliberately no keys, so secrets never pass through CloudFormation). The user names are in the stack outputs:
    ```bash
-   aws cloudformation describe-stacks --stack-name fiap-games-notifications --query "Stacks[0].Outputs"
-   aws iam create-access-key --user-name <BridgeUserName>   # → sqs-bridge
-   aws iam create-access-key --user-name <ReaderUserName>   # → notifications-api
+   aws cloudformation describe-stacks --stack-name fiap-games-notifications --query "Stacks[0].Outputs" --output table
    ```
+   The commands that create both keys and write them straight into a values file (mode 600, nothing printed) are in part 2 of [`AWS_DEPLOY_WALKTHROUGH.md`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.md). One key is for `sqs-bridge`, the other for `notifications-api`.
    Put each key pair, plus `QueueUrl`, `NotificationsTableName` and the region, into the cluster as described in [`orchestration`](https://github.com/tc2-fiap/orchestration). Never commit them.
 5. Watch it work: `make logs`. Failed messages accumulate in the dead-letter queue (`DeadLetterQueueUrl` output).
 
@@ -106,7 +105,7 @@ A push to `main` that passes the tests redeploys the stack (`deploy` job in `.gi
 
 ### Is my AWS account ready to deploy?
 
-The most common reason these services are denied is the **region** (a Free-plan account is assigned one, see below); a brand-new account can also spend up to two days in verification, during which they may be denied too. There is **no single documented "verified" command**; these are the checks, from most to least direct:
+The most common reasons these services are denied are the **region** (the account plan or an organization policy can deny them in some regions, see below) and, on a brand-new account, a verification in progress that can last up to two days. There is **no single documented "verified" command**; these are the checks, from most to least direct:
 
 1. `export AWS_PROFILE=<your profile> && bash scripts/aws-probe.sh` — if Lambda, SQS, DynamoDB and CloudFormation all show `LIBERADO`, you can deploy. This is the strongest signal; it only reads, and creates nothing.
 2. `aws account get-account-information --query AccountState --output text` — returns `PENDING_ACTIVATION`, `ACTIVE`, `SUSPENDED` or `CLOSED` ([API reference](https://docs.aws.amazon.com/accounts/latest/APIReference/API_GetAccountInformation.html)). It is **not confirmed** that `PENDING_ACTIVATION` is the same state as the console's "verification in progress" message, and the call can be denied by the same policy (the probe prints this value too).
@@ -116,11 +115,11 @@ The most common reason these services are denied is the **region** (a Free-plan 
 
 > **Full record of a real deploy, in order, with the pitfalls (region, `sam build` without a local .NET SDK — use `make build`):** [`AWS_DEPLOY_WALKTHROUGH`](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.md).
 
-> **Region matters.** A Free-plan account is assigned one region (shown in the console, e.g. *us-east-2 (Ohio)*); in any other region Lambda, SQS, DynamoDB and CloudFormation are denied with `explicit deny in a service control policy`. The defaults here are `us-east-2`. Probe your own with `AWS_DEFAULT_REGION=<region> bash scripts/aws-probe.sh`. See `../documentation/spec/notes.md` 104.
+> **Region matters.** Depending on the account plan and the organization policies, Lambda, SQS, DynamoDB and CloudFormation can be denied in some regions with `explicit deny in a service control policy`. The repository default is `us-east-2`. Probe the regions you care about with `AWS_DEFAULT_REGION=<region> bash scripts/aws-probe.sh`; the [walkthrough](https://github.com/tc2-fiap/documentation/blob/main/technical-assessment/AWS_DEPLOY_WALKTHROUGH.md) has a ready-made loop in the "Perfil e região da AWS" section.
 
 ### Optional: deploy with Terraform instead of SAM
 
-**Terraform does not bypass whatever is blocking CloudFormation on a brand-new account.** On the account this was built on, a service control policy denied CloudFormation **and** Lambda, SQS and DynamoDB (`bash scripts/aws-probe.sh` shows what your account allows), so `sam deploy` and `terraform apply` would both fail. The cause is **not yet known**: either the AWS Free plan's service restrictions ([plans and their limits](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)), or a new-account verification still in progress (CloudShell said "account verification is in progress ... up to two days for new accounts"). Use the checks above; if the services are still denied after verification, upgrading to the Paid plan lifts the Free-plan policy and keeps your remaining credits. Once they are allowed, SAM is the primary way to deploy, and `terraform/` stays as an optional equivalent for anyone who prefers Terraform (it has been validated but **never applied**); it defines **the same resources as `template.yaml`** (queue and dead-letter queue, two DynamoDB tables, the function, its log group, and the two least-privilege IAM users). Use **one** of the two on a given account, not both. This path needs Terraform 1.6 or newer.
+**Terraform does not bypass whatever blocks CloudFormation.** If the probe (`bash scripts/aws-probe.sh`) shows CloudFormation, Lambda, SQS or DynamoDB as `BLOQUEADO`, `sam deploy` and `terraform apply` fail the same way: the cause is an account or organization policy, not the tool. The most common causes are the region (see above), the AWS Free plan's service restrictions ([plans and their limits](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)) and a new-account verification still in progress. Use the checks above; if the services are still denied after verification, upgrading to the Paid plan lifts the Free-plan restriction and keeps your remaining credits. Once they are allowed, SAM is the primary way to deploy, and `terraform/` stays as an optional equivalent for anyone who prefers Terraform (it has been validated but **never applied**); it defines **the same resources as `template.yaml`** (queue and dead-letter queue, two DynamoDB tables, the function, its log group, and the two least-privilege IAM users). Use **one** of the two on a given account, not both. This path needs Terraform 1.6 or newer.
 
 ```bash
 export AWS_PROFILE=fiap
