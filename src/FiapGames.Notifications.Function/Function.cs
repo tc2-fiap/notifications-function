@@ -120,7 +120,7 @@ internal static class Composition
         };
 
         var processor = new NotificationProcessor(
-            new DynamoNotificationStore(dynamo, tables),
+            new DynamoNotificationStore(dynamo, tables, Environment.GetEnvironmentVariable("NOTIFICATION_SOURCE") is { Length: > 0 } source ? source : DynamoNotificationStore.LambdaSource),
             new DynamoUserProjectionStore(dynamo, tables),
             email,
             factory.CreateLogger<NotificationProcessor>());

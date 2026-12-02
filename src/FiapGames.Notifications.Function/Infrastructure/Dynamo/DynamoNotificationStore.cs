@@ -7,16 +7,25 @@ namespace FiapGames.Notifications.Function.Infrastructure.Dynamo;
 
 public sealed class DynamoNotificationStore : INotificationStore
 {
-    /// <summary>Which processor wrote the row. notifications-api shows it next to every notification, so an operator can tell a Lambda-processed one from one the cluster processed itself.</summary>
-    public const string NotificationSource = "lambda";
+    /// <summary>Processed by the function on AWS (Lambda, SQS and DynamoDB in the account).</summary>
+    public const string LambdaSource = "lambda";
+
+    /// <summary>Processed by the same function on the local stand-in (the runner, with ElasticMQ and DynamoDB Local).</summary>
+    public const string LambdaLocalSource = "lambda-local";
 
     private readonly IAmazonDynamoDB _dynamo;
     private readonly string _table;
+    private readonly string _source;
 
-    public DynamoNotificationStore(IAmazonDynamoDB dynamo, DynamoTables tables)
+    /// <param name="source">Which processor wrote the row. notifications-api shows it next to every notification, so an
+    /// operator can tell a Lambda on AWS from the local one, and both from the cluster's own processing.</param>
+    public DynamoNotificationStore(IAmazonDynamoDB dynamo, DynamoTables tables, string source = LambdaSource)
     {
         _dynamo = dynamo;
         _table = tables.Notifications;
+        _source = source is LambdaSource or LambdaLocalSource
+            ? source
+            : throw new ArgumentException($"source must be '{LambdaSource}' or '{LambdaLocalSource}' (got '{source}').", nameof(source));
     }
 
     public async Task<bool> TryClaimAsync(Notification notification, CancellationToken cancellationToken = default)
@@ -54,7 +63,7 @@ public sealed class DynamoNotificationStore : INotificationStore
     /// The on-disk shape notifications-api's read-only API depends on — change it in
     /// both repos or in neither. CreatedAtUtc is ISO-8601 UTC so it sorts lexicographically.
     /// </summary>
-    internal static Dictionary<string, AttributeValue> ToItem(Notification n)
+    internal Dictionary<string, AttributeValue> ToItem(Notification n)
     {
         var item = new Dictionary<string, AttributeValue>
         {
@@ -67,7 +76,7 @@ public sealed class DynamoNotificationStore : INotificationStore
             ["Body"] = new(n.Body),
             ["Channel"] = new(n.Channel.ToString()),
             ["Status"] = new(n.Status.ToString()),
-            ["Source"] = new(NotificationSource),
+            ["Source"] = new(_source),
             ["CreatedAtUtc"] = new(n.CreatedAtUtc.ToString("O")),
             ["ListKey"] = new(DynamoTables.ListPartition)
         };

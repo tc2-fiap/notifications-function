@@ -14,8 +14,10 @@ namespace FiapGames.Notifications.Function.Tests;
 [Trait("Category", "Integration")]
 public class CompositionLocalTests(DynamoLocalFixture dynamo) : IClassFixture<DynamoLocalFixture>
 {
-    [SkippableFact]
-    public async Task The_default_constructor_writes_to_DynamoDB_Local_without_AWS_credentials()
+    [SkippableTheory]
+    [InlineData(null, "lambda")]
+    [InlineData("lambda-local", "lambda-local")]
+    public async Task The_default_constructor_writes_to_DynamoDB_Local_without_AWS_credentials(string? configuredSource, string expectedSource)
     {
         dynamo.SkipIfUnavailable();
         var tables = new DynamoTables($"n-{Guid.NewGuid():N}", $"u-{Guid.NewGuid():N}");
@@ -23,7 +25,7 @@ public class CompositionLocalTests(DynamoLocalFixture dynamo) : IClassFixture<Dy
             new AmazonDynamoDBConfig { ServiceURL = dynamo.Endpoint, AuthenticationRegion = "us-east-2" });
         await DynamoSchema.EnsureAsync(admin, tables);
 
-        var names = new[] { "NOTIFICATIONS_TABLE", "USER_PROJECTIONS_TABLE", "DYNAMODB_ENDPOINT", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION" };
+        var names = new[] { "NOTIFICATIONS_TABLE", "USER_PROJECTIONS_TABLE", "DYNAMODB_ENDPOINT", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "NOTIFICATION_SOURCE" };
         var saved = names.ToDictionary(n => n, Environment.GetEnvironmentVariable);
         try
         {
@@ -33,6 +35,7 @@ public class CompositionLocalTests(DynamoLocalFixture dynamo) : IClassFixture<Dy
             Environment.SetEnvironmentVariable("AWS_ACCESS_KEY_ID", null);
             Environment.SetEnvironmentVariable("AWS_SECRET_ACCESS_KEY", null);
             Environment.SetEnvironmentVariable("AWS_REGION", "us-east-2");
+            Environment.SetEnvironmentVariable("NOTIFICATION_SOURCE", configuredSource);
 
             var userId = Guid.NewGuid();
             var response = await new Function().HandleAsync(new SQSEvent
@@ -50,6 +53,7 @@ public class CompositionLocalTests(DynamoLocalFixture dynamo) : IClassFixture<Dy
             Assert.Empty(response.BatchItemFailures);
             var row = await admin.GetItemAsync(tables.Notifications, new() { ["DedupeKey"] = new() { S = $"user-created:{userId}" } });
             Assert.True(row.IsItemSet);
+            Assert.Equal(expectedSource, row.Item["Source"].S);
         }
         finally
         {

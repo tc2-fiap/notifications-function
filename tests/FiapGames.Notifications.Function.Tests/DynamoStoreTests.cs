@@ -40,6 +40,25 @@ public class DynamoStoreTests(DynamoLocalFixture dynamo) : IAsyncLifetime
     private DynamoNotificationStore Notifications() => new(_client!, _tables);
 
     [SkippableFact]
+    public async Task The_source_is_written_as_configured()
+    {
+        dynamo.SkipIfUnavailable();
+        var store = new DynamoNotificationStore(_client!, _tables, DynamoNotificationStore.LambdaLocalSource);
+        var userId = Guid.NewGuid();
+
+        await store.TryClaimAsync(Notification.Claim($"user-created:{userId}", NotificationType.Welcome, userId, null, "a@b.c"));
+
+        var row = await _client!.GetItemAsync(_tables.Notifications, new() { ["DedupeKey"] = new($"user-created:{userId}") });
+        Assert.Equal("lambda-local", row.Item["Source"].S);
+    }
+
+    [Fact]
+    public void An_unknown_source_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => new DynamoNotificationStore(new AmazonDynamoDBClient(new BasicAWSCredentials("a", "b"), new AmazonDynamoDBConfig { ServiceURL = "http://localhost:1" }), _tables, "somewhere"));
+    }
+
+    [SkippableFact]
     public async Task TryClaim_SucceedsOnlyOnceForTheSameKey()
     {
         dynamo.SkipIfUnavailable();
