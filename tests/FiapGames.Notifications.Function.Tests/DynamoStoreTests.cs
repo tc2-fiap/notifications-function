@@ -7,27 +7,26 @@ using Amazon.Runtime;
 namespace FiapGames.Notifications.Function.Tests;
 
 /// <summary>
-/// Runs against DynamoDB Local (the real DynamoDB API, in a container) when
-/// DYNAMODB_ENDPOINT is set, e.g. <c>docker run -p 8000:8000 amazon/dynamodb-local</c> and
-/// <c>DYNAMODB_ENDPOINT=http://localhost:8000</c>. Without it these are skipped — every other
-/// suite here is service-layer with no live dependency, and CI doesn't start one.
+/// Runs against DynamoDB Local (the real DynamoDB API) started by <see cref="DynamoLocalFixture"/> through Testcontainers,
+/// or against the one named by DYNAMODB_ENDPOINT. Without Docker they are skipped with a message.
 /// The conditional-put claim is the idempotency guarantee, so it is worth proving for real.
 /// </summary>
-public class DynamoStoreTests : IAsyncLifetime
+[Collection(DynamoLocalCollection.Name)]
+[Trait("Category", "Integration")]
+public class DynamoStoreTests(DynamoLocalFixture dynamo) : IAsyncLifetime
 {
-    private static readonly string? Endpoint = Environment.GetEnvironmentVariable("DYNAMODB_ENDPOINT");
 
     private readonly DynamoTables _tables = new($"notifications-{Guid.NewGuid():N}", $"users-{Guid.NewGuid():N}");
     private AmazonDynamoDBClient? _client;
 
     public async Task InitializeAsync()
     {
-        if (Endpoint is null)
+        if (dynamo.UnavailableReason is not null)
             return;
 
         _client = new AmazonDynamoDBClient(
             new BasicAWSCredentials("test", "test"),
-            new AmazonDynamoDBConfig { ServiceURL = Endpoint, AuthenticationRegion = "us-east-1" });
+            new AmazonDynamoDBConfig { ServiceURL = dynamo.Endpoint, AuthenticationRegion = "us-east-1" });
 
         // Mirrors template.yaml's two tables. Keep in step with it by hand.
         await _client.CreateTableAsync(new CreateTableRequest
@@ -76,9 +75,10 @@ public class DynamoStoreTests : IAsyncLifetime
 
     private DynamoNotificationStore Notifications() => new(_client!, _tables);
 
-    [LiveDynamoFact]
+    [SkippableFact]
     public async Task TryClaim_SucceedsOnlyOnceForTheSameKey()
     {
+        dynamo.SkipIfUnavailable();
         var store = Notifications();
         var userId = Guid.NewGuid();
 
@@ -89,9 +89,10 @@ public class DynamoStoreTests : IAsyncLifetime
         Assert.False(second);
     }
 
-    [LiveDynamoFact]
+    [SkippableFact]
     public async Task TryClaim_UnderConcurrency_HasExactlyOneWinner()
     {
+        dynamo.SkipIfUnavailable();
         var store = Notifications();
         var key = $"payment-processed:{Guid.NewGuid()}";
 
@@ -101,9 +102,10 @@ public class DynamoStoreTests : IAsyncLifetime
         Assert.Equal(1, attempts.Count(won => won));
     }
 
-    [LiveDynamoFact]
+    [SkippableFact]
     public async Task Save_CompletesTheClaimedRowAndIsReadableByOrderAndByNewest()
     {
+        dynamo.SkipIfUnavailable();
         var store = Notifications();
         var orderId = Guid.NewGuid();
         var notification = Notification.Claim($"payment-processed:{orderId}", NotificationType.PurchaseConfirmation, Guid.NewGuid(), orderId, "ana@example.com");
@@ -137,9 +139,10 @@ public class DynamoStoreTests : IAsyncLifetime
         Assert.Contains(all.Items, i => i["DedupeKey"].S == $"payment-processed:{orderId}");
     }
 
-    [LiveDynamoFact]
+    [SkippableFact]
     public async Task Welcome_WithNoOrder_IsAbsentFromTheByOrderIndex()
     {
+        dynamo.SkipIfUnavailable();
         var store = Notifications();
         var userId = Guid.NewGuid();
         var welcome = Notification.Claim($"user-created:{userId}", NotificationType.Welcome, userId, null, "a@b.c");
@@ -150,18 +153,20 @@ public class DynamoStoreTests : IAsyncLifetime
         Assert.False(item.ContainsKey("OrderId"));
     }
 
-    [LiveDynamoFact]
+    [SkippableFact]
     public async Task Save_WithoutAClaim_IsRefused()
     {
+        dynamo.SkipIfUnavailable();
         var store = Notifications();
         var orphan = Notification.Claim($"user-created:{Guid.NewGuid()}", NotificationType.Welcome, Guid.NewGuid(), null, "a@b.c");
 
         await Assert.ThrowsAsync<ConditionalCheckFailedException>(() => store.SaveAsync(orphan));
     }
 
-    [LiveDynamoFact]
+    [SkippableFact]
     public async Task UserProjection_UpsertThenGet_RoundTripsAndLastWriteWins()
     {
+        dynamo.SkipIfUnavailable();
         var store = new DynamoUserProjectionStore(_client!, _tables);
         var userId = Guid.NewGuid();
 
@@ -171,15 +176,5 @@ public class DynamoStoreTests : IAsyncLifetime
         await store.UpsertAsync(new UserProjection(userId, "Ana", "new@example.com"));
 
         Assert.Equal(new UserProjection(userId, "Ana", "new@example.com"), await store.GetAsync(userId));
-    }
-}
-
-/// <summary>A [Fact] that reports "skipped" instead of failing when no DynamoDB Local is configured.</summary>
-public sealed class LiveDynamoFactAttribute : FactAttribute
-{
-    public LiveDynamoFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("DYNAMODB_ENDPOINT") is null)
-            Skip = "Set DYNAMODB_ENDPOINT (e.g. http://localhost:8000, DynamoDB Local) to run.";
     }
 }

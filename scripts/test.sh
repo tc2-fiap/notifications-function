@@ -1,25 +1,13 @@
 #!/usr/bin/env bash
-# Runs the test suite in a .NET SDK container. With LIVE=1 it also starts DynamoDB Local
-# so the DynamoDB store tests run against the real DynamoDB API instead of being skipped.
+# Runs the whole suite in a .NET SDK container, with line coverage. The DynamoDB store tests start their own DynamoDB Local
+# through Testcontainers, so the Docker socket is mounted and the container uses the host network to reach it (notes.md 113).
+# Without Docker access those tests are skipped with a message. Turn Cloudflare WARP off before the first image pull.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-NET=fiap-fn-test
-DDB_ENV=()
-if [ "${LIVE:-0}" = "1" ]; then
-  docker rm -f fiap-fn-ddb >/dev/null 2>&1 || true
-  docker network rm "$NET" >/dev/null 2>&1 || true
-  docker network create "$NET" >/dev/null
-  docker run -d --name fiap-fn-ddb --network "$NET" amazon/dynamodb-local:latest \
-    -jar DynamoDBLocal.jar -inMemory -sharedDb >/dev/null
-  trap 'docker rm -f fiap-fn-ddb >/dev/null 2>&1; docker network rm "$NET" >/dev/null 2>&1' EXIT
-  sleep 3
-  DDB_ENV=(--network "$NET" -e DYNAMODB_ENDPOINT=http://fiap-fn-ddb:8000)
-fi
-
-docker run --rm "${DDB_ENV[@]}" \
-  --user "$(id -u):$(id -g)" \
+docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock \
+  -e TESTCONTAINERS_HOST_OVERRIDE=localhost -e TESTCONTAINERS_RYUK_DISABLED=true \
   -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e DOTNET_NOLOGO=1 \
   -v "$PWD":/src -w /src/tests/FiapGames.Notifications.Function.Tests \
   mcr.microsoft.com/dotnet/sdk:10.0 \
-  dotnet test --nologo
+  dotnet test --nologo --collect:"XPlat Code Coverage" --settings coverlet.runsettings --results-directory /tmp/coverage

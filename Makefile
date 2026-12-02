@@ -1,13 +1,11 @@
-.PHONY: build test test-live validate deploy logs tf-init tf-plan tf-apply tf-destroy
+.PHONY: build test validate deploy logs tf-init tf-plan tf-apply tf-destroy
 
 build:        ## publish the function into build/function (needs Docker only)
 	./scripts/build.sh
 
-test:         ## unit tests (DynamoDB store tests are skipped)
+test:         ## all tests with coverage; the DynamoDB store tests start DynamoDB Local themselves (needs Docker)
 	./scripts/test.sh
 
-test-live:    ## unit tests + the DynamoDB store tests against DynamoDB Local
-	LIVE=1 ./scripts/test.sh
 
 validate:     ## lint template.yaml (needs the SAM CLI)
 	sam validate --lint

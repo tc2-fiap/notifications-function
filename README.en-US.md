@@ -27,8 +27,7 @@ Same behaviour the old `notifications-api` consumers had, same dedupe keys, subj
 ## Test
 
 ```bash
-make test        # unit tests, Docker only (DynamoDB store tests are skipped)
-make test-live   # + the DynamoDB store tests against DynamoDB Local
+make test        # all tests, with coverage; Docker only (DynamoDB Local starts itself, through Testcontainers)
 ```
 
 ## Deploy to AWS — step by step

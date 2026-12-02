@@ -27,8 +27,7 @@ O mesmo comportamento dos antigos consumers do `notifications-api`, com as mesma
 ## Testar
 
 ```bash
-make test        # testes unitários, só Docker (os testes do store DynamoDB são pulados)
-make test-live   # + os testes do store DynamoDB contra o DynamoDB Local
+make test        # todos os testes, com cobertura; só Docker (o DynamoDB Local sobe sozinho, por Testcontainers)
 ```
 
 ## Implantar na AWS — passo a passo

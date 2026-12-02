@@ -21,10 +21,18 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: 10.0.x
-      - name: Test (including the DynamoDB store tests against DynamoDB Local)
+      # The DynamoDB store tests use the service container below (DYNAMODB_ENDPOINT); on a developer machine the fixture starts
+      # its own DynamoDB Local through Testcontainers.
+      - name: Test (with coverage, including the DynamoDB store tests)
         env:
           DYNAMODB_ENDPOINT: http://localhost:8000
-        run: dotnet test tests/FiapGames.Notifications.Function.Tests --nologo
+        run: dotnet test tests/FiapGames.Notifications.Function.Tests --nologo --collect:"XPlat Code Coverage" --settings tests/FiapGames.Notifications.Function.Tests/coverlet.runsettings --results-directory ./coverage
+      - name: Coverage floor (40% of lines)
+        run: |
+          file="$(find coverage -name coverage.cobertura.xml | head -1)"
+          rate="$(grep -o 'line-rate="[0-9.]*"' "$file" | head -1 | cut -d'"' -f2)"
+          echo "line coverage: $(awk -v r="$rate" 'BEGIN{printf "%.1f", r*100}')%"
+          awk -v r="$rate" 'BEGIN{exit !(r*100 < 40)}' && { echo "::error::line coverage is below the 40% floor"; exit 1; } || true
       - name: Publish the function package
         run: dotnet publish src/FiapGames.Notifications.Function -c Release -r linux-arm64 --self-contained false -o build/function
       - name: Lint the SAM template
