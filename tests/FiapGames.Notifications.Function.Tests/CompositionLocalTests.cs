@@ -19,7 +19,7 @@ public class CompositionLocalTests(DynamoLocalFixture dynamo) : IClassFixture<Dy
     {
         dynamo.SkipIfUnavailable();
         var tables = new DynamoTables($"n-{Guid.NewGuid():N}", $"u-{Guid.NewGuid():N}");
-        using var admin = new AmazonDynamoDBClient(new BasicAWSCredentials("t", "t"),
+        using var admin = new AmazonDynamoDBClient(new BasicAWSCredentials("local", "local"), // same identity and region as the function: without -sharedDb (the CI service container) DynamoDB Local keeps one database per access key and region
             new AmazonDynamoDBConfig { ServiceURL = dynamo.Endpoint, AuthenticationRegion = "us-east-2" });
         await DynamoSchema.EnsureAsync(admin, tables);
 
